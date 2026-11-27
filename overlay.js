@@ -1369,10 +1369,7 @@
     pill.replaceChildren(
       head,
       h("div", { class: "mini-items" }, hasData()
-        ? [...(n("circle") ? [item("circle", h("span", { class: "mk mk-key" }, "가"), t.marks.circle, n("circle"))] : []),
-          ...(n("highlight") ? [item("highlight", h("span", { class: "mk mk-hl" }), t.marks.highlight, n("highlight"))] : []),
-          ...(n("wave") ? [item("wave", h("span", { class: "mk mk-wave" }), t.marks.wave, n("wave"))] : []),
-          item("boxes", null, "설명", state.boxes.length),
+        ? [item("boxes", null, "설명", state.boxes.length),
           ...(state.imps.length ? [eyeOnly("imp", "중요도", state.imps.length)] : []),
           ...(state.trs.size ? [eyeOnly("tr", "번역", state.trs.size)] : []),
           ...(termOccs.length ? [eyeOnly("terms", "용어 풀이", termOccs.length)] : []),
@@ -1695,9 +1692,6 @@
     const toggle = (key, ...label) => h("button", { "aria-pressed": String(state.show[key]),
       onclick: () => setShow(key, !state.show[key]) }, ...label);
     legend.replaceChildren(
-      ...(count("circle") ? [toggle("circle", h("span", { class: "sw sw-key" }, "가"), `${t.marks.circle} ${count("circle")}`)] : []),
-      ...(count("highlight") ? [toggle("highlight", h("span", { class: "sw sw-hl" }), `${t.marks.highlight} ${count("highlight")}`)] : []),
-      ...(count("wave") ? [toggle("wave", h("span", { class: "sw sw-wave" }), `${t.marks.wave} ${count("wave")}`)] : []),
       toggle("boxes", `설명 ${state.boxes.length}`),
       ...(state.imps.length ? [toggle("imp", `중요도 ${state.imps.length}`)] : []),
       ...(INLINE_ONLY ? [] : [h("button", { title: "설명 카드를 문단 아래(본문 속)에 둘지, 옆 패널과 배지로 볼지", onclick: () => {
