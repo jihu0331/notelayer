@@ -287,7 +287,7 @@
     };
     const ctxOf = (m) => (typeof m.prefix === "string" || typeof m.suffix === "string" ? { prefix: String(m.prefix || ""), suffix: String(m.suffix || "") } : null);
     // AI 가 고른 표시(핵심어·중요 문장·물결)는 받지 않는다. 용어 풀이·설명 상자와 할 일이 겹치고, 왜 쳤는지 보이지 않았다.
-    // 수정 가능 모드에서 내가 직접 단 표시(mine)만 되살린다
+    // 고치기 모드에서 내가 직접 단 표시(mine)만 되살린다
     const isMark = (m) => m && KINDS.includes(m.kind) && typeof m.quote === "string" && squash(m.quote);
     const all = Array.isArray(result.marks) ? result.marks.filter(isMark) : [];
     const raw = all.filter((m) => m.mine);
@@ -919,20 +919,26 @@
 ::highlight(nl-ov-key){color:${c.circle};text-decoration:underline solid ${c.circle};text-decoration-thickness:2px;text-underline-offset:3px}
 ::highlight(nl-ov-hl){background-color:${c.hl}${f === "highlight" ? `;color:${ink}` : ""}}
 ::highlight(nl-ov-wave){text-decoration:underline wavy ${c.wave};text-decoration-thickness:1.5px;text-underline-offset:4px${f === "wave" ? `;color:${ink}` : ""}}
-::highlight(nl-ov-flash){background-color:rgba(245,158,11,.4)}${TERM_CSS}`;
+::highlight(nl-ov-flash){background-color:rgba(245,158,11,.4)}${TERM_CSS}${f === "terms" ? `
+::highlight(nl-ov-term){color:${ink}}` : ""}`;
     panel.style.setProperty("--circle", c.circle); panel.style.setProperty("--hl", c.hl); panel.style.setProperty("--wave", c.wave);
     if (!window.CSS?.highlights) return;
     const visible = (k) => state.show[k] && (!f || f === k);
     const of = (k) => (visible(k) ? state.marks.filter((m) => m.kind === k).map((m) => m.range) : []);
     const set = (name, ranges, priority) => { const x = new Highlight(...ranges); x.priority = priority; CSS.highlights.set(name, x); };
-    const all = f && state.root ? (() => { const r = document.createRange(); r.selectNodeContents(state.root); return [r]; })() : [];
+    // 중요도를 또렷하게 할 때는 「핵심」 묶음 밖의 문단만 흐리게 한다(본문 전체를 흐리게 하면 PDF 에서 흰 막을 걷어 낼 수 없다)
+    const core = new Set(state.imps.filter((x) => x.level === "core").flatMap((x) => Array.from({ length: x.j - x.i + 1 }, (_, k) => x.i + k)));
+    const paraRange = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r; };
+    const all = !f || !state.root ? []
+      : f === "imp" ? state.paras.filter((_, i) => !core.has(i)).map((x) => paraRange(x.el))
+      : [paraRange(state.root)];
     set("nl-ov-dim", all, 0);
     set("nl-ov-key", of("circle"), 2);
     set("nl-ov-hl", of("highlight"), 1);
     set("nl-ov-wave", of("wave"), 1);
-    // 용어 점선은 표시 한 종류만 또렷하게 볼 때는 감춘다
-    const terms = state.show.terms && !f;
-    set("nl-ov-term", terms ? termOccs.map((o) => o.range) : [], 0);
+    // 용어 점선은 다른 종류를 또렷하게 볼 때는 감추고, 용어 풀이를 또렷하게 볼 때는 흐린 글자 위로 다시 진하게 칠한다
+    const terms = state.show.terms && (!f || f === "terms");
+    set("nl-ov-term", terms ? termOccs.map((o) => o.range) : [], 1);
     set("nl-ov-term-on", terms && termView ? [termView.o.range] : [], 3);
   }
   // PDF 처럼 글자 층이 투명한 화면: 글자색을 바꾸면 원본 그림 위에 다른 글꼴의 글자가 겹쳐 보인다. 그래서 바탕색과 밑줄로만 칠하고,
@@ -943,7 +949,8 @@
 ::highlight(nl-ov-key){background-color:${tint(c.circle, f === "circle" ? 0.3 : 0.14)};text-decoration:underline solid ${c.circle};text-decoration-thickness:2px;text-underline-offset:2px}
 ::highlight(nl-ov-hl){background-color:${c.hl}}
 ::highlight(nl-ov-wave){${f === "wave" ? `background-color:${tint(c.wave, 0.16)};` : ""}text-decoration:underline wavy ${c.wave};text-decoration-thickness:1.5px;text-underline-offset:2px}
-::highlight(nl-ov-flash){background-color:rgba(245,158,11,.4)}${TERM_CSS}`;
+::highlight(nl-ov-flash){background-color:rgba(245,158,11,.4)}${TERM_CSS}${f === "terms" ? `
+::highlight(nl-ov-term){background-color:rgba(100,116,139,.18)}` : ""}`;
   }
   // 작은 상자·패널에서 보이기/숨기기, 또렷하게를 바꾼 다음 다시 그린다
   function setShow(k, on) { state.show[k] = on; if (!on && state.focus === k) state.focus = null; if (k === "terms" && !on) termView = null; refreshMarks(); }
@@ -1349,9 +1356,9 @@
       if (!on) v.append(svgEl("path", { d: "M2 14L14 2", stroke: "currentColor", "stroke-width": "1.6" }));
       return v; };
     const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
-    const item = (k, sw, name, num) => h("span", { class: `it${state.focus === k ? " on" : ""}${state.show[k] ? "" : " off"}` },
+    const item = (k, sw, name, num, tip = "이것만 또렷하게(나머지 글자는 흐리게)") => h("span", { class: `it${state.focus === k ? " on" : ""}${state.show[k] ? "" : " off"}` },
       h("button", { class: "eye", title: state.show[k] ? "본문에서 숨기기" : "본문에 보이기", onclick: stop(() => setShow(k, !state.show[k])) }, eye(state.show[k])),
-      h("button", { class: "lab", title: state.focus === k ? "다시 누르면 풀기(Esc)" : "이것만 또렷하게(나머지 글자는 흐리게)", onclick: stop(() => setFocus(k)) },
+      h("button", { class: "lab", title: state.focus === k ? "다시 누르면 풀기(Esc)" : tip, onclick: stop(() => setFocus(k)) },
         sw, `${name} `, h("b", {}, String(num))));
     // 번역은 「이것만 또렷하게」 가 뜻이 없어 보이기/숨기기만 둔다
     const eyeOnly = (k, name, num) => h("span", { class: `it${state.show[k] ? "" : " off"}` },
@@ -1370,9 +1377,9 @@
       head,
       h("div", { class: "mini-items" }, hasData()
         ? [item("boxes", null, "설명", state.boxes.length),
-          ...(state.imps.length ? [eyeOnly("imp", "중요도", state.imps.length)] : []),
+          ...(state.imps.length ? [item("imp", null, "중요도", state.imps.length, `「${TEMPLATES[state.tpl].levels?.core || "핵심"}」 문단만 또렷하게(나머지 문단은 흐리게)`)] : []),
           ...(state.trs.size ? [eyeOnly("tr", "번역", state.trs.size)] : []),
-          ...(termOccs.length ? [eyeOnly("terms", "용어 풀이", termOccs.length)] : []),
+          ...(termOccs.length ? [item("terms", null, "용어 풀이", termOccs.length, "용어만 또렷하게(나머지 글자는 흐리게). 그 상태에서도 용어를 누르면 뜻이 나온다")] : []),
           ...(state.orphans.length ? [h("span", {}, `제자리를 잃은 표시 `, h("b", {}, String(state.orphans.length)))] : [])]
         : [h("span", { class: "mini-note" }, !COMPACT ? "눌러서 요청문을 복사하고 AI 답을 붙여 넣으세요"
           : !LOCAL && !storeLive && storeProblem ? storeProblem
@@ -1385,8 +1392,8 @@
             : state.concepts ? "요약의 개념으로 만든 떠올리기 문제를 풉니다. AI 답을 새로 받으면 AI 가 만든 문제로 바뀝니다" : "퀴즈가 아직 없습니다" },
           quizRun && quizRun.at < quizRun.order.length ? `퀴즈 ${quizRun.at + 1}/${quizRun.order.length}` : "퀴즈"),
         h("button", { class: `act sw${state.editing ? " on" : ""}`, role: "switch", "aria-checked": String(state.editing),
-          title: state.editing ? "누르면 고칠 수 없게 합니다" : "누르면 표시·설명·번역을 고칠 수 있습니다", onclick: stop(() => setEditing(!state.editing)) },
-          state.editing ? "✎ 수정 가능" : "🔒 수정 불가"),
+          title: state.editing ? "다 고쳤으면 누릅니다(누르기 전까지는 본문 글자를 고르면 고치기 도구가 뜹니다)" : "누르면 설명·번역·중요도·요약을 고칠 수 있습니다", onclick: stop(() => setEditing(!state.editing)) },
+          state.editing ? "✓ 고치기 끝" : "✎ 고치기"),
         h("button", { class: "act", title: "요청문 복사·AI 답 붙여 넣기·내보내기", onclick: stop(() => setMin(false, true)) }, "AI 답 넣기"),
         // 저장 창을 쓰는 웹페이지에서만 보인다(PDF 노트는 같은 화면이 저장해서 저장 창이 없다)
         !LOCAL && BASE ? h("button", { class: "act", title: storeLive ? "열려 있는 저장 창으로 옮겨 갑니다" : "저장 창을 엽니다",
@@ -1459,7 +1466,7 @@
   const list = h("div");
   const orphanBox = h("div");
   const resultBox = h("div", { hidden: true }, orphanBox, legend, tabs, list);
-  const editBtn = h("button", { class: "icon toggle", title: "수정 모드", "aria-pressed": "false", onclick: () => setEditing(!state.editing) }, "✎ 수정");
+  const editBtn = h("button", { class: "icon toggle", title: "고치기", "aria-pressed": "false", onclick: () => setEditing(!state.editing) }, "✎ 고치기");
   const sideBtn = h("button", { class: "icon dock-only", title: "패널을 반대쪽으로", onclick: () => { state.side = state.side === "left" ? "right" : "left"; saveUi(); placePanel(); } }, "⇆");
   const popBtn = h("button", { class: "icon", title: "별도 창으로 떼어 내기", onclick: () => (state.popup ? dockBack(true) : popOut()) }, "⧉");
   const grip = h("div", { class: "grip", onpointerdown: startResize });
@@ -2155,9 +2162,9 @@
     const hint = h("span", { class: "muted hint" });
     const editToggle = h("button", { class: "sheet-btn", onclick: () => { setEditing(!state.editing); syncEditBtn(); select(null); draw(); } });
     const syncEditBtn = () => {
-      editToggle.textContent = state.editing ? "✎ 수정 가능" : "🔒 수정 불가";
+      editToggle.textContent = state.editing ? "✓ 고치기 끝" : "✎ 고치기";
       editToggle.className = `sheet-btn${state.editing ? " sw-on" : ""}`;
-      editToggle.title = state.editing ? "누르면 고칠 수 없게 합니다" : "누르면 개념 상자를 끌어 옮기고, 누른 개념의 이름·풀이·핵심 내용을 고칠 수 있습니다";
+      editToggle.title = state.editing ? "다 고쳤으면 누릅니다" : "누르면 개념 상자를 끌어 옮기고, 누른 개념의 이름·풀이·핵심 내용을 고칠 수 있습니다";
       hint.textContent = state.editing ? "상자를 끌어 다른 개념 위에 놓기 · 눌러서 오른쪽 아래에서 고치기 · 빈 곳 끌기로 이동"
         : "휠·두 손가락으로 확대·축소 · 끌어서 이동 · Esc 로 닫기";
     };
@@ -2426,7 +2433,7 @@
     return measureCtx.measureText(t).width;
   }
   function drawImp() {
-    if (!state.show.imp || !state.imps.length || state.focus) { if (impSig) { impLayer.replaceChildren(); impSig = ""; } return; }
+    if (!state.show.imp || !state.imps.length || (state.focus && state.focus !== "imp")) { if (impSig) { impLayer.replaceChildren(); impSig = ""; } return; }
     const sx = scrollX, sy = scrollY, dark = host.getAttribute("data-theme") === "dark", names = levelNames();
     const groups = [];
     for (const x of state.imps) {
@@ -2713,7 +2720,7 @@
   }
   // 누른 자리의 용어. 글자 자리로 문단을 좁힌 다음, 그 문단 용어의 글자 네모 안에 눌렀는지 본다(줄 끝 빈 곳을 눌러도 잡히지 않게)
   function termAt(x, y) {
-    if (!state.show.terms || state.focus || !termOccs.length) return null;
+    if (!state.show.terms || (state.focus && state.focus !== "terms") || !termOccs.length) return null;
     const c = caretAt(x, y), i = c ? paraIndexOf(c.node) : -1;
     if (i < 0) return null;
     for (const o of termOccs) {
