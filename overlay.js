@@ -442,7 +442,9 @@
     if (HOST?.ephemeral) return; // 예시 화면: 고친 내용을 저장하지 않는다(새로고침하면 처음 상태)
     // 저장 창은 저장이 필요한 순간에 연다. 누름(적용·수정) 안에서 불리므로 대개 팝업 차단에 걸리지 않는다.
     // 막혀도 조용히 넘어가고, 저장 상태 줄의 「저장 창 열기」·작은 상자의 「저장 창」 버튼으로 열면 그때 저장한다
-    if (!LOCAL && BASE && (!conn.win || conn.win.closed)) openStore({ quiet: true });
+    // 다만 사용자가 연결된 저장 창을 직접 닫았으면 다시 열지 않는다(퀴즈 답을 누를 때마다 창이 다시 떴다).
+    // 그때는 변경을 쌓아 두고 작은 상자에 「저장 안 됨 · 저장 창 열기」를 보인다
+    if (!LOCAL && BASE && !conn.userClosed && (!conn.win || conn.win.closed)) openStore({ quiet: true });
     conn.dirty = true;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(async () => {
@@ -693,6 +695,7 @@
     .mini .act:hover:not(:disabled) { background: #eef1f4; }
     .mini .act:disabled { opacity: .45; cursor: default; }
     .mini .act.sw.on { background: #fff7ed; border-color: #f59e0b; color: #b45309; font-weight: 600; }
+    .mini .act.warn { background: #fef2f2; border-color: #f87171; color: #b91c1c; font-weight: 600; }
     /* 용어 풀이: 본문의 점선 낱말을 누르면 작은 창이 이 화면으로 펼쳐진다 */
     .mini.term { width: min(340px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; padding: 9px 12px 12px; }
     .tv { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; font-size: 13px; line-height: 1.6; cursor: default; }
@@ -785,6 +788,7 @@
     :host([data-theme="dark"]) .mini .act { background: #2a2f37; border-color: #3d434d; color: #e5e7eb; }
     :host([data-theme="dark"]) .mini .act:hover:not(:disabled) { background: #333943; }
     :host([data-theme="dark"]) .mini .act.sw.on { background: #3b2f12; border-color: #b45309; color: #fbbf24; }
+    :host([data-theme="dark"]) .mini .act.warn { background: #3a1d1d; border-color: #f87171; color: #fca5a5; }
     :host([data-theme="dark"]) .sheet { background: #14161a; color: #e5e7eb; }
     :host([data-theme="dark"]) .sheet-head, :host([data-theme="dark"]) .sheet-detail { background: #1b1e24; border-color: #2b2f36; }
     :host([data-theme="dark"]) .sheet-topic, :host([data-theme="dark"]) .sheet-detail .gloss { color: #d1d5db; }
@@ -1315,6 +1319,7 @@
     : h("div", { class: "mini", hidden: true, role: "button", tabindex: "0", title: "눌러서 notelayer 패널 펼치기",
       onclick: () => setMin(false), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setMin(false); } } });
   let storeLive = false; // 작은 상자의 저장 점(저장 창과 연결됐는지)
+  let storeUnsaved = false; // 저장 창이 닫혀 있어 아직 보내지 못한 변경이 있는지(작은 상자의 저장 창 단추에 알린다)
   let storeProblem = ""; // 저장 창과 연결하지 못한 사유. 작은 상자의 안내 문장 자리에 보인다
   // 작은 상자 옮기기: 윗줄(이름 줄)을 잡고 끈다. 옮긴 자리는 화면 왼쪽 위 기준으로 이 사이트에 기억하고,
   // 창 크기가 바뀌어도 화면 밖으로 나가지 않게 붙잡는다
@@ -1398,8 +1403,8 @@
           state.editing ? "✓ 고치기 끝" : "✎ 고치기"),
         h("button", { class: "act", title: "요청문 복사·AI 답 붙여 넣기·내보내기", onclick: stop(() => setMin(false, true)) }, "AI 답 넣기"),
         // 저장 창을 쓰는 웹페이지에서만 보인다(PDF 노트는 같은 화면이 저장해서 저장 창이 없다)
-        !LOCAL && BASE ? h("button", { class: "act", title: storeLive ? "열려 있는 저장 창으로 옮겨 갑니다" : "저장 창을 엽니다",
-          onclick: stop(goStore) }, "저장 창 ↗") : null) : "");
+        !LOCAL && BASE ? h("button", { class: `act${storeUnsaved ? " warn" : ""}`, title: storeLive ? "열려 있는 저장 창으로 옮겨 갑니다" : storeUnsaved ? "저장 창이 닫혀 있어 고친 내용을 아직 저장하지 못했습니다. 열면 바로 저장합니다" : "저장 창을 엽니다",
+          onclick: stop(goStore) }, storeUnsaved ? "저장 안 됨 · 저장 창 열기" : "저장 창 ↗") : null) : "");
     placeMini(); // 내용 폭이 바뀌어도 옮겨 둔 자리에서 화면 밖으로 나가지 않게
   }
   // 작은 창의 용어 화면: 풀이·핵심 → 원문 정의(없으면 AI 풀이라는 안내) → 같은 용어가 나온 다른 자리 오가기 → 읽던 곳으로 돌아가기
@@ -2826,7 +2831,7 @@
   // 저장 창은 다른 출처(notelayer 주소)의 창이라 postMessage 로만 이야기한다.
   // 받는 쪽은 출처와 보낸 창을 둘 다 확인한다(이 사이트의 다른 창이 흉내 내지 못하게)
   const KEY = pageKey();
-  const conn = { win: null, ready: false, seq: 0, pending: new Map(), helloT: 0, watchT: 0, folder: false, dirty: false };
+  const conn = { win: null, ready: false, seq: 0, pending: new Map(), helloT: 0, watchT: 0, folder: false, dirty: false, userClosed: false };
   const fmtTime = (t) => new Date(t).toLocaleString();
   // 주소는 정리한 KEY 만 보낸다(지금 주소창의 전체 주소는 보내지 않는다)
   const msgFor = (type, id, extra = {}) => ({ nl: "page", type, id, key: KEY, title: document.title, ...extra });
@@ -2834,6 +2839,7 @@
   function openStore({ quiet = false } = {}) {
     if (LOCAL) { connect(); return null; }
     if (!BASE) return null;
+    if (!quiet) conn.userClosed = false; // 사용자가 직접 열면 다시 저장할 때마다 열어도 된다
     // 로컬 시험 서버에서 불렀으면 시험용 저장 창 이름을 따로 써서 공개용 저장 창을 덮지 않는다
     const storeName = /^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(BASE) ? "notelayer-store-dev" : "notelayer-store";
     try { conn.win = window.open(`${BASE}store.html`, storeName, `popup=yes,width=380,height=560,left=${Math.max(0, screen.availWidth - 400)},top=60`); } catch { conn.win = null; }
@@ -2971,6 +2977,7 @@
     }
     const live = conn.win && !conn.win.closed;
     storeLive = !!(conn.ready && live);
+    storeUnsaved = !storeLive && conn.dirty;
     renderMini();
     // 저장 창이 닫혀 있을 때는 안내 줄을 통째로 숨긴다(여는 버튼은 작은 상자의 「저장 창」).
     // 팝업이 막혔다는 알림처럼 따로 남긴 말이 있을 때만 보인다
@@ -3042,7 +3049,7 @@
     addEventListener("message", onStoreMessage);
     conn.win = window.__NL_STORE_WIN || null;
     try { delete window.__NL_STORE_WIN; } catch {}
-    conn.watchT = setInterval(() => { if (conn.ready && (!conn.win || conn.win.closed)) { conn.ready = false; renderStore(); } }, 2000);
+    conn.watchT = setInterval(() => { if (conn.ready && (!conn.win || conn.win.closed)) { conn.ready = false; conn.userClosed = true; renderStore(); } }, 2000);
     // 즐겨찾기 버튼이 누르는 순간 열어 둔 저장 창이 있으면 바로 잇는다. 저장 창을 먼저 열지 않는 예전 즐겨찾기로 불렀으면 여기서 연다.
     // 누른 지 몇 초 안이라 대개 팝업 차단에 걸리지 않는다. 막히면 저장할 때나 「저장 창」 버튼으로 다시 연다
     if (!conn.win && BASE) openStore({ quiet: true }); else connect();
