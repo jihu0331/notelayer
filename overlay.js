@@ -371,14 +371,16 @@
   let termView = null;    // 작은 창이 보여 주는 용어 { o: 지금 보는 자리, home: 처음 누른 자리, away: 다른 자리로 옮겨 갔는지 }
   function termList() {
     const out = [], have = new Set();
-    const add = (t) => {
-      const words = [...new Set([t.term, ...(Array.isArray(t.match) ? t.match : [])].map(tidy).filter((w) => squash(w).length >= 2))];
+    // 개념은 AI 가 match 에 적어 준 표기만 긋는다(이름만으로 긋지 않는다). 요약의 개념이라도 「배송 묶음」처럼 본문이 풀어 쓴
+    // 평범한 말이면 match 를 비워 두게 해서, 점선은 읽는 사람이 모를 만한 낱말에만 남긴다
+    const add = (t, concept) => {
+      const words = [...new Set([...(concept ? [] : [t.term]), ...(Array.isArray(t.match) ? t.match : [])].map(tidy).filter((w) => squash(w).length >= 2))];
       const gloss = tidy(t.gloss), points = strList(t.points, 4, 160);
       if (!words.length || have.has(squash(t.term)) || (!gloss && !points.length)) return;
       for (const w of words) have.add(squash(w));
       out.push({ term: tidy(t.term), words, gloss, points, def: typeof t.def?.quote === "string" && tidy(t.def.quote) ? t.def : null });
     };
-    for (const n of state.concepts?.nodes || []) add(n);
+    for (const n of state.concepts?.nodes || []) add(n, true);
     for (const t of state.terms) add(t);
     return out;
   }
