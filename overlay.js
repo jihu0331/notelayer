@@ -2802,7 +2802,8 @@
     // 용어 누르기. 링크 안의 낱말은 링크가 먼저다(위키백과처럼 용어가 거의 다 링크인 곳에서 페이지를 못 옮기면 안 된다)
     if (!state.editing && !e.composedPath().includes(host) && !inNote(e) && !e.target.closest?.("a[href]") && getSelection()?.isCollapsed !== false) {
       const o = termAt(e.clientX, e.clientY);
-      if (o) { openTerm(o); return; }
+      // 펼쳐 둔 용어와 같은 용어를 다시 누르면 접는다(본문의 다른 자리에 나온 같은 용어여도). 다른 용어면 그 용어로 바꾼다
+      if (o) { if (termView && termView.o.t === o.t) closeTerm(); else openTerm(o); return; }
     }
     if (!state.editing || e.composedPath().includes(host) || inNote(e)) return;
     if (Date.now() - dragEndAt < 400) return;
